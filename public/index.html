@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Ticket sales</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top">
+  <h1>Ticket sales</h1>
+  <div class="top-actions">
+    <label class="toggle"><input type="checkbox" id="optPast"> Past shows</label>
+    <label class="toggle"><input type="checkbox" id="optHidden"> Hidden</label>
+    <button id="btnUpload" class="btn">Upload CSV</button>
+    <button id="btnSend" class="btn primary">Send update</button>
+    <a class="btn" href="/settings">Settings</a>
+    <select id="theme" class="btn" aria-label="Appearance" title="Appearance"><option value="system">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  </div>
+</header>
+
+<main>
+  <section id="totals" class="totals" aria-label="Totals for upcoming shows"></section>
+  <div id="banner" class="banner" hidden></div>
+  <section id="sources" hidden></section>
+
+  <section class="shows">
+    <div class="shows-head">
+      <h2>Shows</h2>
+      <div class="link-bar" id="linkBar" hidden>
+        <span id="linkCount"></span>
+        <button class="btn primary" id="btnLink">Link as one show</button>
+        <button class="btn" id="btnLinkCancel">Cancel</button>
+      </div>
+      <p class="hint" id="linkHint">Tick two or more shows to combine listings of the same gig from different platforms.</p>
+    </div>
+    <div class="table-wrap">
+      <table class="shows-table">
+        <thead><tr>
+          <th class="c-pick"><span class="sr">Select</span></th>
+          <th class="c-date">Date</th><th class="c-show">Show</th><th class="c-plat">Platforms</th>
+          <th class="c-sold num">Sold / capacity</th><th class="num" title="Where advance sales are heading, learned from how your past shows sold">Projected</th><th class="num">Gross</th><th class="num" title="Tickets sold in the last 24 hours">24h</th><th class="num" title="Tickets sold in the last 7 days">7d</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="empty" id="empty" hidden>No shows yet. Connect a platform in <a href="/settings">Settings</a>, or upload a CSV.</p>
+  </section>
+</main>
+
+<dialog id="dlgUpload">
+  <form method="dialog" id="formUpload">
+    <h3>Upload a sales CSV</h3>
+    <p class="hint">Fallback for any platform. Either a <b>summary</b> (one row per event: Event, Date, Venue, Sold, Allocation, Gross) or an <b>order / ticket list</b> (one row per order with an order date, quantity and price; names and emails are ignored, never stored). Uploading again replaces that event's earlier CSV figures.</p>
+    <label>Platform <select id="upSource" required></select></label>
+    <label>File <input type="file" id="upFile" accept=".csv,.tsv,.txt,text/csv" required></label>
+    <label>Event <select id="upShow"></select></label>
+    <div id="upNew" class="up-new">
+      <p class="hint">Only needed if the file has no Event/Date columns. Leave blank when the file names its own events.</p>
+      <label>Event name <input id="upName"></label>
+      <div class="up-row"><label>Date <input id="upDate" type="date"></label><label>Venue <input id="upVenue"></label></div>
+    </div>
+    <p id="upMsg" class="msg" role="status"></p>
+    <div class="dlg-actions"><button value="cancel" class="btn" formnovalidate>Close</button><button id="upGo" class="btn primary" value="default">Upload</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgSend" class="send">
+  <div class="send-grid">
+    <div class="send-form">
+      <h3>Email a sales update</h3>
+      <p class="hint">Sent when you press Send. Each person gets their own email (nobody sees the others' addresses); replies come to you.</p>
+      <fieldset><legend>Shows</legend><div class="picklist" id="sendShows"></div></fieldset>
+      <fieldset><legend>Send to</legend>
+        <div class="picklist" id="sendPeople"></div>
+        <form class="add-person" id="formPerson">
+          <input name="name" placeholder="Name (optional)" autocomplete="off">
+          <input name="email" type="email" placeholder="email@example.com" required autocomplete="off">
+          <button class="btn small">Add</button>
+        </form>
+      </fieldset>
+      <label>Subject <input id="sendSubject" maxlength="150"></label>
+      <label>Note at the top (optional) <textarea id="sendNote" rows="3" maxlength="4000"></textarea></label>
+      <div class="opts">
+        <label class="toggle"><input type="checkbox" id="sendGross" checked> Include gross takings</label>
+        <label class="toggle"><input type="checkbox" id="sendSplit" checked> Per-platform breakdown</label>
+      </div>
+      <p id="sendMsg" class="msg" role="status"></p>
+      <div class="dlg-actions"><button type="button" class="btn" id="sendClose">Close</button><button type="button" class="btn primary" id="sendGo" disabled>Send</button></div>
+      <div class="sent-log" id="sendLog"></div>
+    </div>
+    <div class="send-preview"><div class="chart-label" id="prevSubject">Preview</div><iframe id="sendPreview" title="Email preview" sandbox></iframe></div>
+  </div>
+</dialog>
+
+<dialog id="dlgSched">
+  <div class="send-form">
+    <h3>Regular email updates</h3>
+    <p class="hint" id="schShow"></p>
+    <div class="up-row">
+      <label>How often <select id="schFreq"><option value="daily">Every day</option><option value="weekdays">Monday to Friday</option><option value="weekly">Once a week</option></select></label>
+      <label id="schDayRow">On <select id="schDay"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select></label>
+      <label>At <input type="time" id="schTime" required></label>
+    </div>
+    <fieldset><legend>Send to</legend>
+      <div class="picklist" id="schPeople"></div>
+      <form class="add-person" id="schAdd">
+        <input name="name" placeholder="Name (optional)" autocomplete="off" aria-label="Name">
+        <input name="email" type="email" placeholder="email@example.com" required autocomplete="off" aria-label="Email address">
+        <button class="btn small">Add</button>
+      </form>
+    </fieldset>
+    <label>Note at the top (optional) <textarea id="schNote" rows="2" maxlength="4000"></textarea></label>
+    <div class="opts">
+      <label class="toggle"><input type="checkbox" id="schGross"> Include gross takings</label>
+      <label class="toggle"><input type="checkbox" id="schSplit"> Per-platform breakdown</label>
+    </div>
+    <p class="hint">Every platform is synced just before sending. Updates stop after the show. If anything goes wrong, only the admin addresses in Settings are told.</p>
+    <p id="schMsg" class="msg" role="status"></p>
+    <div class="dlg-actions"><button type="button" class="btn danger" id="schOff">Turn off</button><button type="button" class="btn" id="schClose">Cancel</button><button type="button" class="btn primary" id="schSave">Save</button></div>
+  </div>
+</dialog>
+
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

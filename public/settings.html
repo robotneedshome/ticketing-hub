@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Settings · Ticket sales</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top">
+  <h1>Settings</h1>
+  <div class="top-actions"><select id="theme" class="btn" aria-label="Appearance" title="Appearance"><option value="system">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select><button class="btn" id="signOut" hidden>Sign out</button><a class="btn" href="/">Back to dashboard</a></div>
+</header>
+<main class="settings">
+  <section aria-labelledby="hPlatforms"><h2 id="hPlatforms">Ticket platforms</h2><p class="hint">Connect the ones you sell through. For anything else, upload a CSV from the dashboard.</p><div id="platforms"></div></section>
+  <section aria-labelledby="hEmail"><h2 id="hEmail">Email</h2><div id="email"></div></section>
+  <section id="account" aria-labelledby="hAccount" hidden><h2 id="hAccount">Password</h2>
+    <form class="panel stack" id="pwForm">
+      <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+      <label>New password <input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+      <p class="hint">Changing it signs out every other browser.</p>
+      <p class="msg" role="status"></p>
+      <div><button class="btn primary">Change password</button></div>
+    </form>
+  </section>
+  <p class="hint foot">Keys and passwords are stored encrypted on this server and are never shown again once saved.</p>
+</main>
+<script src="/settings.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+services:
+  ticketing:
+    build: .
+    image: ticketing-hub:latest
+    restart: unless-stopped
+    # Only reachable from this machine. To use it from elsewhere, put an HTTPS reverse proxy or a private
+    # network such as Tailscale in front (see README) rather than opening the port.
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"
+    mem_limit: 1200m
+    shm_size: "512mb"
+    volumes:
+      - ./data:/app/data
+    # Optional: everything can be entered on the Settings page instead.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - TZ=${TZ:-Europe/London}
+      - PORT=8080

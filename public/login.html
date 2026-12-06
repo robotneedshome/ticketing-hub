@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in · Ticket sales</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="signin">
+<main>
+  <form id="form" class="panel stack" hidden>
+    <h1 id="title">Ticket sales</h1>
+    <p class="hint" id="intro"></p>
+    <label id="codeRow" hidden>Setup code <input name="code" autocomplete="off" spellcheck="false"></label>
+    <label>Password <input name="password" type="password" required></label>
+    <label id="againRow" hidden>Password again <input name="again" type="password" autocomplete="new-password"></label>
+    <p class="msg err" id="msg" role="alert"></p>
+    <button class="btn primary" id="go">Sign in</button>
+  </form>
+</main>
+<script src="/login.js" type="module"></script>
+</body>
+</html>

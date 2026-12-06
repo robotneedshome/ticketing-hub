@@ -1,0 +1,19 @@
+{
+  "name": "ticketing-hub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted ticket-sales dashboard: combines sales from several ticketing platforms, CSV exports and venue reports",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --disable-warning=ExperimentalWarning scripts/dev.mjs"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "playwright": "^1.65.2"
+  },
+  "license": "MIT"
+}
