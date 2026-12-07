@@ -6,6 +6,7 @@ A private dashboard for promoters and bands who sell the same show through sever
 - Sold against capacity, gross, and sales in the last 24 hours and 7 days, with a chart per show
 - Box-office totals from the venue, entered by hand as they email them
 - CSV upload for any platform that isn't connected
+- Every past show from your connected platforms, with a search by name, venue, date or platform
 - A projected finish for each show, learned from how your past shows sold
 - Sales updates by email to your band, agent or co-promoter, sent by hand or on a schedule per show (daily at 08:00 unless you change it, with a sync first)
 - An email to the admin addresses, and nobody else, when a sync breaks or a platform wants a login code

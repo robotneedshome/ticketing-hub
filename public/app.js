@@ -33,19 +33,34 @@ async function api(path, opts = {}) {
 }
 const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
 
-async function load() {
-  const q = new URLSearchParams({ past: $('#optPast').checked ? '1' : '0', hidden: $('#optHidden').checked ? '1' : '0' });
+/** auto: a timed refresh, which mustn't wipe something half-typed in an open show. */
+async function load(auto = false) {
+  const q = new URLSearchParams({ past: '1', hidden: $('#optHidden').checked ? '1' : '0' });
   state = await api(`/api/state?${q}`);
   seriesCache.clear();
-  render();
+  renderTotals(); renderBanner(); renderSync();
+  if (!auto || !document.activeElement?.matches('#rows input:not([type=checkbox])')) renderRows();
   const busy = state.sources.some((s) => ['running', 'queued', 'awaiting_code'].includes(s.state));
   clearTimeout(load.t);
-  load.t = setTimeout(() => load().catch(console.error), busy ? 4000 : 60000);
+  load.t = setTimeout(() => load(true).catch(console.error), busy ? 2000 : 60000);
 }
 
-function render() {
-  renderTotals(); renderBanner(); renderRows();
+// ---------- sync now ----------
+let syncAsked = false, syncedAt = 0;
+function renderSync() {
+  const btn = $('#btnSync'), on = state.sources.filter((s) => s.configured);
+  const busy = on.some((s) => ['running', 'queued'].includes(s.state));
+  if (syncAsked && !busy) { syncAsked = false; if (on.every((s) => s.state === 'ok')) { syncedAt = Date.now(); setTimeout(renderSync, 3100); } }
+  btn.hidden = !on.length;
+  btn.disabled = busy;
+  btn.textContent = busy ? 'Syncing…' : Date.now() - syncedAt < 3000 ? 'Synced ✓' : 'Sync now';
+  btn.title = on.map((s) => `${s.label}: synced ${ago(s.lastOk)}`).join('\n');
 }
+$('#btnSync').onclick = async () => {
+  const btn = $('#btnSync');
+  btn.disabled = true; btn.textContent = 'Syncing…'; syncAsked = true;
+  try { await post('/api/sync'); await load(true); } catch (e) { syncAsked = false; renderSync(); alert(e.message); }
+};
 
 function renderTotals() {
   const t = state.totals;
@@ -77,7 +92,7 @@ function soldCell(sh) {
   const cap = sh.capacity;
   const pct = cap ? Math.round((sh.sold / cap) * 100) : null;
   const segs = cap ? sh.platforms.filter((p) => p.sold > 0).map((p) => `<i style="width:${Math.min(100, (p.sold / cap) * 100)}%;background:${colour(p.source)}" title="${esc(p.label)}: ${nf.format(p.sold)}"></i>`).join('') : '';
-  return `<div class="sold-line">${nf.format(sh.sold)}<span class="cap"> / ${cap ? nf.format(cap) : '?'}</span>${pct != null ? `<span class="pct">${pct}%</span>` : ''}</div>${cap ? `<div class="bar" aria-hidden="true">${segs}</div>` : ''}`;
+  return `<div class="sold-line">${nf.format(sh.sold)}${cap || !sh.past ? `<span class="cap"> / ${cap ? nf.format(cap) : '?'}</span>` : ''}${pct != null ? `<span class="pct">${pct}%</span>` : ''}</div>${cap ? `<div class="bar" aria-hidden="true">${segs}</div>` : ''}`;
 }
 const delta = (n, approx) => n ? `<span${approx ? ' class="approx" title="Approximate — from sync-to-sync changes, history shorter than the window"' : ''}>+${nf.format(n)}${approx ? '≈' : ''}</span>` : '<span class="d-zero">0</span>';
 
@@ -111,23 +126,58 @@ function schedBox(sh) {
   return `<div class="venue-box"><h5>Regular email updates</h5><div class="sched-line"><span>${s ? `${esc(freqText(s))} to ${s.recipients.length} ${s.recipients.length === 1 ? 'person' : 'people'}. ${when}.` : 'Off'}</span><button type="button" class="btn small" data-sched="${esc(sh.id)}">${s ? 'Change' : 'Set up'}</button></div></div>`;
 }
 
+// ---------- upcoming / past, and search across both ----------
+let view = 'upcoming';
+const plain = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f'’‘`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Everything a show can be found by: names, venues, platforms, and its date written the usual ways. */
+function searchText(sh) {
+  const d = sh.date ? new Date(`${sh.date}T12:00`) : null;
+  const dates = d ? [d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), d.toLocaleDateString('en-GB'), sh.date] : [];
+  return ` ${plain([sh.name, sh.venue, ...sh.platforms.flatMap((p) => [p.name, p.venue, p.city, p.label]), ...dates].join(' '))}`;
+}
+/** Every word has to start a word of the show, in any order: "band town 2019", "22 dec". A 2 doesn’t find 2019 or the 22nd. */
+function matches(sh, words) {
+  const text = searchText(sh);
+  return words.every((w) => (/^\d{1,2}$/.test(w) ? new RegExp(` ${w}(?!\\d)`).test(text) : text.includes(` ${w}`)));
+}
+const searchWords = () => plain($('#search').value).split(' ').filter(Boolean);
+function visibleShows() {
+  const words = searchWords();
+  return words.length ? state.shows.filter((s) => matches(s, words)) : state.shows.filter((s) => !!s.past === (view === 'past'));
+}
+function renderFinder(rows) {
+  const q = searchWords().length ? $('#search').value.trim() : '', n = { past: state.shows.filter((s) => s.past).length };
+  n.upcoming = state.shows.length - n.past;
+  for (const b of document.querySelectorAll('[data-view]')) { b.setAttribute('aria-pressed', String(!q && b.dataset.view === view)); $('span', b).textContent = nf.format(n[b.dataset.view]); }
+  const sum = (f) => rows.reduce((a, s) => a + (f(s) || 0), 0);
+  const oneCurrency = new Set(rows.map((s) => s.currency)).size === 1;
+  $('#summary').textContent = rows.length && (q || view === 'past') ? `${q ? `${nf.format(rows.length)} ${rows.length === 1 ? 'show' : 'shows'} found, ` : ''}${nf.format(sum((s) => s.sold))} tickets${oneCurrency ? `, ${money(sum((s) => s.gross), rows[0].currency)} gross` : ''}` : '';
+  $('#pastHint').hidden = !!q || view !== 'past' || picked.size > 0;
+  // Nothing on show is still selling: the projection and 24h/7d columns would all be blank.
+  $('#showsTable').classList.toggle('all-past', rows.length > 0 && rows.every((s) => s.past));
+  $('#showsTable').parentElement.hidden = !rows.length;
+  const el = $('#empty');
+  el.hidden = rows.length > 0;
+  el.innerHTML = q ? `No shows match “${esc(q)}”.` : !state.shows.length ? 'No shows yet. Connect a platform in <a href="/settings">Settings</a>, or upload a CSV.' : view === 'past' ? 'No past shows yet.' : 'No upcoming shows.';
+}
+
 function renderRows() {
-  const rows = state.shows;
-  $('#empty').hidden = rows.length > 0;
+  const rows = visibleShows();
+  renderFinder(rows);
   const staleSrc = new Set(state.sources.filter((s) => s.stale || ['error', 'needs_login'].includes(s.state)).map((s) => s.id));
   $('#rows').innerHTML = rows.map((sh) => {
     const chips = sh.platforms.map((p) => `<span class="chip ${staleSrc.has(p.source) && p.origin === 'sync' ? 'stale' : ''}" title="${esc(p.label)}${p.origin === 'csv' ? ' (CSV upload)' : ''}${staleSrc.has(p.source) ? ' — stale source' : ''}">${mark(p.source)}${esc(p.label)}${p.origin === 'csv' ? ' · CSV' : ''}${staleSrc.has(p.source) && p.origin === 'sync' ? ' <span class="warnmark">!</span>' : ''}</span>`).join('');
     const main = `<tr class="show ${sh.past ? 'past' : ''} ${open.has(sh.id) ? 'open' : ''}" data-id="${esc(sh.id)}">
       <td class="c-pick"><input type="checkbox" data-pick="${esc(sh.id)}" ${picked.has(sh.id) ? 'checked' : ''} aria-label="Select ${esc(sh.name)}"></td>
       <td class="date">${fmtDate(sh.date)}<span class="dow">${dow(sh.date)} ${time(sh.startsAt)}</span></td>
-      <td><div class="show-name">${esc(sh.name)}${sh.hidden ? '<span class="tag">hidden</span>' : ''}${sh.manual ? '<span class="tag" title="Linked by hand">linked</span>' : ''}${sh.schedule ? `<span class="tag" title="Regular email updates">✉︎ ${esc(freqText(sh.schedule))}</span>` : ''}</div><div class="show-venue">${esc(sh.venue || '')}</div></td>
+      <td><div class="show-name">${esc(sh.name)}${sh.platforms.length && sh.platforms.every((p) => p.status === 'cancelled') ? '<span class="tag">cancelled</span>' : ''}${sh.hidden ? '<span class="tag">hidden</span>' : ''}${sh.manual ? '<span class="tag" title="Linked by hand">linked</span>' : ''}${sh.schedule ? `<span class="tag" title="Regular email updates">✉︎ ${esc(freqText(sh.schedule))}</span>` : ''}</div><div class="show-venue">${esc(sh.venue || '')}</div></td>
       <td><div class="chips">${chips}</div></td>
       <td class="num">${soldCell(sh)}</td>
-      <td class="num">${projCell(sh)}</td>
+      <td class="num live">${projCell(sh)}</td>
       <td class="num">${money(sh.gross, sh.currency)}${sh.rebate ? `<div class="sub rebate" title="Your rebate — not in gross, never in update emails">+${money(sh.rebate, sh.currency)} rebate</div>` : ''}</td>
-      <td class="num">${delta(sh.d1, sh.approx)}</td>
-      <td class="num">${delta(sh.d7, sh.approx)}</td></tr>`;
-    return main + (open.has(sh.id) ? `<tr class="detail"><td colspan="9">${detail(sh)}</td></tr>` : '');
+      <td class="num live">${sh.past ? '' : delta(sh.d1, sh.approx)}</td>
+      <td class="num live">${sh.past ? '' : delta(sh.d7, sh.approx)}</td></tr>`;
+    return main + (open.has(sh.id) ? `<tr class="detail"><td colspan="${rows.every((s) => s.past) ? 6 : 9}">${detail(sh)}</td></tr>` : '');
   }).join('');
   for (const sh of rows) if (open.has(sh.id)) { drawChart(sh); loadVenueReports(sh); }
   updateLinkBar();
@@ -137,8 +187,8 @@ function detail(sh) {
   const title = (p) => (p.name === sh.name && p.venue ? p.venue : p.name); // no need to repeat the show's own name
   const plat = sh.platforms.map((p) => `<tr>
     <td><span class="chip">${mark(p.source)}${esc(p.label)}${p.origin === 'csv' ? ' · CSV' : ''}</span>${p.missing ? '<div class="sub">no longer listed on the platform</div>' : ''}</td>
-    <td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(title(p))}</a>` : esc(title(p))}<div class="sub">${[title(p) !== p.venue && p.venue, p.status, `updated ${ago(p.updatedAt)}`].filter(Boolean).map(esc).join(' · ')}</div></td>
-    <td class="num">${nf.format(p.sold ?? 0)} / ${p.capacity != null ? nf.format(p.capacity) : '?'}</td>
+    <td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(title(p))}</a>` : esc(title(p))}<div class="sub">${[title(p) !== p.venue && p.venue, !(sh.past && p.status === 'on sale') && p.status, `updated ${ago(p.updatedAt)}`].filter(Boolean).map(esc).join(' · ')}</div></td>
+    <td class="num">${nf.format(p.sold ?? 0)}${p.capacity != null ? ` / ${nf.format(p.capacity)}` : sh.past ? '' : ' / ?'}</td>
     <td class="num">${money(p.gross, p.currency)}${p.rebate ? `<div class="sub rebate">+${money(p.rebate, p.currency)} rebate</div>` : ''}</td>
     <td class="num">${delta(p.d1.qty, !p.d1.exact && p.d1.partial)}</td>
     <td class="num">${delta(p.d7.qty, !p.d7.exact && p.d7.partial)}</td>
@@ -290,7 +340,7 @@ function niceMax(v) { const p = 10 ** Math.floor(Math.log10(v)); const m = v / p
 // ---------- linking ----------
 function updateLinkBar() {
   const n = picked.size;
-  $('#linkBar').hidden = n === 0; $('#linkHint').hidden = n > 0;
+  $('#linkBar').hidden = n === 0; $('#linkHint').hidden = n > 0 || view === 'past' || searchWords().length > 0;
   $('#linkCount').textContent = `${n} selected`;
   $('#btnLink').disabled = n < 2;
 }
@@ -303,7 +353,7 @@ document.addEventListener('click', async (ev) => {
     if (t.matches('[data-pick]')) { ev.stopPropagation(); t.checked ? picked.add(t.dataset.pick) : picked.delete(t.dataset.pick); updateLinkBar(); return; }
     if (t.matches('tr.show')) { const id = t.dataset.id; open.has(id) ? open.delete(id) : open.add(id); renderRows(); return; }
     if (t.dataset.sched) return openSched(t.dataset.sched);
-    if (t.dataset.mail) return openSend([t.dataset.mail]);
+    if (t.dataset.mail) return openSend(t.dataset.mail);
     if (t.dataset.upshow) { openUpload(undefined, t.dataset.upshow); return; }
     if (t.dataset.vdel) { if (!confirm('Delete this venue report?')) return; await api(`/api/events/${encodeURIComponent(t.dataset.vdel)}/venue-reports?ts=${encodeURIComponent(t.dataset.ts)}`, { method: 'DELETE' }); return load(); }
     if (t.dataset.unlink) { await post('/api/unlink', { eventId: t.dataset.unlink }); return load(); }
@@ -335,7 +385,12 @@ $('#btnLink').onclick = async () => {
   try { const r = await post('/api/link', { eventIds: ids }); picked.clear(); open.clear(); open.add(r.group); await load(); } catch (e) { alert(e.message); }
 };
 $('#btnLinkCancel').onclick = () => { picked.clear(); renderRows(); };
-$('#optPast').onchange = $('#optHidden').onchange = () => load();
+$('#optHidden').onchange = () => load();
+$('#tabs').onclick = (ev) => { const b = ev.target.closest('[data-view]'); if (!b || !state) return; view = b.dataset.view; $('#search').value = ''; renderRows(); };
+$('#search').oninput = () => state && renderRows();
+$('#search').onkeydown = (ev) => { if (ev.key === 'Escape' && ev.target.value) { ev.preventDefault(); ev.target.value = ''; renderRows(); } };
+document.addEventListener('keydown', (ev) => { if (ev.key === '/' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.target.closest('input, textarea, select, dialog')) { ev.preventDefault(); $('#search').focus(); } });
+$('#btnPastCsv').onclick = () => openUpload('other', '');
 
 // ---------- CSV upload ----------
 const dlg = $('#dlgUpload');
@@ -343,7 +398,10 @@ let lastUploadShow = '';
 function openUpload(preset, showId) {
   $('#upSource').innerHTML = state.platforms.map((p) => `<option value="${p.id}" ${p.id === preset ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
   const pick = showId ?? (state.shows.some((s) => s.id === lastUploadShow) ? lastUploadShow : '');
-  $('#upShow').innerHTML = '<option value="">New event / events named in the file</option>' + state.shows.map((s) => `<option value="${esc(s.id)}" ${s.id === pick ? 'selected' : ''}>${esc(fmtDate(s.date))} · ${esc(s.name)}${s.venue ? ` · ${esc(s.venue)}` : ''}</option>`).join('');
+  $('#upShow').innerHTML = '<option value="">New event / events named in the file</option>' + [['Upcoming', false], ['Past', true]].map(([label, past]) => {
+    const list = state.shows.filter((s) => !!s.past === past);
+    return list.length ? `<optgroup label="${label}">${list.map((s) => `<option value="${esc(s.id)}" ${s.id === pick ? 'selected' : ''}>${esc(fmtDate(s.date))} · ${esc(s.name)}${s.venue ? ` · ${esc(s.venue)}` : ''}</option>`).join('')}</optgroup>` : '';
+  }).join('');
   $('#upNew').hidden = !!$('#upShow').value;
   $('#upMsg').textContent = ''; $('#upMsg').className = 'msg';
   dlg.showModal();
@@ -371,22 +429,17 @@ $('#formUpload').addEventListener('submit', async (ev) => {
 
 // ---------- hand-sent email updates ----------
 const sendDlg = $('#dlgSend');
-const sendSel = { shows: new Set(), people: new Set() };
+const sendSel = { show: null, people: new Set() };
 let people = [];
-async function openSend(showIds) {
-  sendSel.shows = new Set(showIds?.length ? showIds : picked.size ? [...picked] : state.shows.filter((s) => !s.past && !s.hidden).map((s) => s.id));
+async function openSend(showId) {
+  const sh = state.shows.find((s) => s.id === showId);
+  sendSel.show = showId;
+  $('#sendShow').textContent = [sh.name, fmtDate(sh.date), sh.venue].filter(Boolean).join(' · ');
   $('#sendMsg').textContent = ''; $('#sendMsg').className = 'msg';
   $('#sendSubject').value = '';
-  renderSendShows();
   await loadPeople();
   if (!sendDlg.open) sendDlg.showModal();
   preview();
-}
-function renderSendShows() {
-  const extra = [...sendSel.shows].filter((id) => !state.shows.some((s) => s.id === id));
-  extra.forEach((id) => sendSel.shows.delete(id));
-  $('#sendShows').innerHTML = state.shows.map((s) => `<label><input type="checkbox" data-sshow="${esc(s.id)}" ${sendSel.shows.has(s.id) ? 'checked' : ''}>
-    <span><b>${esc(s.name)}</b><span class="sub">${fmtDate(s.date)}${s.venue ? ` · ${esc(s.venue)}` : ''} · ${nf.format(s.sold)} sold</span></span></label>`).join('') || '<p class="hint">No shows to send.</p>';
 }
 async function loadPeople() {
   const r = await api('/api/recipients');
@@ -400,15 +453,14 @@ async function loadPeople() {
   updateSendBtn();
 }
 function updateSendBtn() {
-  const n = sendSel.people.size, s = sendSel.shows.size;
-  $('#sendGo').disabled = !n || !s;
+  const n = sendSel.people.size;
+  $('#sendGo').disabled = !n;
   $('#sendGo').textContent = n ? `Send to ${n} ${n === 1 ? 'person' : 'people'}` : 'Send';
 }
-const sendBody = () => ({ showIds: [...sendSel.shows], recipientIds: [...sendSel.people], subject: $('#sendSubject').value, note: $('#sendNote').value, gross: $('#sendGross').checked, platforms: $('#sendSplit').checked });
+const sendBody = () => ({ showIds: [sendSel.show], recipientIds: [...sendSel.people], subject: $('#sendSubject').value, note: $('#sendNote').value, gross: $('#sendGross').checked, platforms: $('#sendSplit').checked });
 async function preview() {
   clearTimeout(preview.t);
   updateSendBtn();
-  if (!sendSel.shows.size) { $('#sendPreview').srcdoc = ''; $('#prevSubject').textContent = 'Pick at least one show'; return; }
   try {
     const r = await post('/api/updates/preview', sendBody());
     $('#sendPreview').srcdoc = r.html;
@@ -419,7 +471,6 @@ async function preview() {
 const previewSoon = () => { clearTimeout(preview.t); preview.t = setTimeout(preview, 300); };
 sendDlg.addEventListener('change', (ev) => {
   const t = ev.target;
-  if (t.dataset.sshow) t.checked ? sendSel.shows.add(t.dataset.sshow) : sendSel.shows.delete(t.dataset.sshow);
   if (t.dataset.sperson) { t.checked ? sendSel.people.add(Number(t.dataset.sperson)) : sendSel.people.delete(Number(t.dataset.sperson)); return updateSendBtn(); }
   previewSoon();
 });
@@ -451,7 +502,6 @@ $('#sendGo').onclick = async () => {
   await loadPeople();
 };
 $('#sendClose').onclick = () => sendDlg.close();
-$('#btnSend').onclick = () => openSend();
 
 // ---------- regular email updates ----------
 const schDlg = $('#dlgSched');

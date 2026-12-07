@@ -51,10 +51,11 @@ export async function sync(ctx) {
     return {
       externalId: e.event_code,
       name: decode(e.title) || e.event_code,
-      venue: decode(e.venue) || null,
+      venue: decode(e.venue).replace(/\s*\bDO NOT USE\b\s*/i, '') || null, // Gigantic's note on retired venue records
       startsAt: starts,
       date: starts?.slice(0, 10) || null,
       capacity: capByCode.get(e.event_code) || null,
+      stockBased: true, // sold + available: only true while it's on sale (see store.js)
       sold: Number(e.tickets) || 0,
       gross: money(e.total_face_value) ?? 0,
       rebate: money(e.total_rebate),

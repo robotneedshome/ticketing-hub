@@ -13,12 +13,11 @@
 <header class="top">
   <h1>Ticket sales</h1>
   <div class="top-actions">
-    <label class="toggle"><input type="checkbox" id="optPast"> Past shows</label>
     <label class="toggle"><input type="checkbox" id="optHidden"> Hidden</label>
     <button id="btnUpload" class="btn">Upload CSV</button>
-    <button id="btnSend" class="btn primary">Send update</button>
     <a class="btn" href="/settings">Settings</a>
     <select id="theme" class="btn" aria-label="Appearance" title="Appearance"><option value="system">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    <button id="btnSync" class="btn primary" hidden>Sync now</button>
   </div>
 </header>
 
@@ -29,20 +28,27 @@
 
   <section class="shows">
     <div class="shows-head">
-      <h2>Shows</h2>
+      <h2 class="sr">Shows</h2>
+      <div class="tabs" id="tabs" role="group" aria-label="Which shows">
+        <button type="button" data-view="upcoming">Upcoming <span></span></button>
+        <button type="button" data-view="past">Past <span></span></button>
+      </div>
+      <input type="search" id="search" class="search" placeholder="Search all shows" aria-label="Search all shows, upcoming and past" autocomplete="off" spellcheck="false">
+      <p class="hint" id="summary" role="status"></p>
       <div class="link-bar" id="linkBar" hidden>
         <span id="linkCount"></span>
         <button class="btn primary" id="btnLink">Link as one show</button>
         <button class="btn" id="btnLinkCancel">Cancel</button>
       </div>
       <p class="hint" id="linkHint">Tick two or more shows to combine listings of the same gig from different platforms.</p>
+      <p class="hint" id="pastHint" hidden>These come from your connected platforms. Sold some elsewhere? <button type="button" class="linkish" id="btnPastCsv">Upload a list of just those</button></p>
     </div>
     <div class="table-wrap">
-      <table class="shows-table">
+      <table class="shows-table" id="showsTable">
         <thead><tr>
           <th class="c-pick"><span class="sr">Select</span></th>
           <th class="c-date">Date</th><th class="c-show">Show</th><th class="c-plat">Platforms</th>
-          <th class="c-sold num">Sold / capacity</th><th class="num" title="Where advance sales are heading, learned from how your past shows sold">Projected</th><th class="num">Gross</th><th class="num" title="Tickets sold in the last 24 hours">24h</th><th class="num" title="Tickets sold in the last 7 days">7d</th>
+          <th class="c-sold num">Sold / capacity</th><th class="num live" title="Where advance sales are heading, learned from how your past shows sold">Projected</th><th class="num">Gross</th><th class="num live" title="Tickets sold in the last 24 hours">24h</th><th class="num live" title="Tickets sold in the last 7 days">7d</th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>
@@ -72,8 +78,8 @@
   <div class="send-grid">
     <div class="send-form">
       <h3>Email a sales update</h3>
+      <p class="send-show" id="sendShow"></p>
       <p class="hint">Sent when you press Send. Each person gets their own email (nobody sees the others' addresses); replies come to you.</p>
-      <fieldset><legend>Shows</legend><div class="picklist" id="sendShows"></div></fieldset>
       <fieldset><legend>Send to</legend>
         <div class="picklist" id="sendPeople"></div>
         <form class="add-person" id="formPerson">

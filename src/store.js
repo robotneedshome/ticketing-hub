@@ -5,6 +5,7 @@ import { platformLabel } from './sources/index.js';
 import { TZ } from './time.js';
 
 const nowIso = () => new Date().toISOString();
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
 const int = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Math.round(Number(v)));
 
 function recordSnapshot(id, sold, gross, ts) {
@@ -14,8 +15,15 @@ function recordSnapshot(id, sold, gross, ts) {
 
 function upsertEvent(source, origin, e, ts) {
   const id = `${source}:${origin === 'csv' ? 'csv:' : ''}${e.externalId}`;
-  const prev = get('SELECT id FROM events WHERE id=?', id);
-  const v = [e.name || null, e.venue || null, e.city || null, e.startsAt || null, e.date || null, int(e.capacity), int(e.sold), int(e.gross), e.currency || 'GBP', e.status || null, e.url || null];
+  const prev = get('SELECT capacity, first_seen FROM events WHERE id=?', id);
+  let capacity = int(e.capacity);
+  // "Sold + still available" falls to just "sold" once a platform closes sales, which would make every past show look
+  // sold out. So from the show day keep the allocation seen while it was on sale, or leave it unknown.
+  if (e.stockBased && e.date && e.date <= today()) {
+    const before = prev && prev.first_seen.slice(0, 10) < e.date ? prev.capacity : null;
+    capacity = e.date === today() ? Math.max(before ?? 0, capacity ?? 0) || null : before;
+  }
+  const v = [e.name || null, e.venue || null, e.city || null, e.startsAt || null, e.date || null, capacity, int(e.sold), int(e.gross), e.currency || 'GBP', e.status || null, e.url || null];
   if (prev) run('UPDATE events SET name=?,venue=?,city=?,starts_at=?,date=?,capacity=?,sold=?,gross=?,currency=?,status=?,url=?,updated_at=?,missing_since=NULL WHERE id=?', ...v, ts, id);
   else run('INSERT INTO events (id,source,origin,external_id,name,venue,city,starts_at,date,capacity,sold,gross,currency,status,url,first_seen,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, source, origin, String(e.externalId), ...v, ts, ts);
   if ('rebate' in e) run('UPDATE events SET rebate=? WHERE id=?', int(e.rebate), id);
@@ -88,7 +96,7 @@ export const lastOrderTs = (source) => get("SELECT MAX(o.ts) ts FROM orders o JO
 
 // ---------- grouping events into shows ----------
 const STOP = new Set(['the', 'london', 'uk', 'live', 'at', 'of', 'and', 'club', 'bar', 'room', 'rooms', 'hall', 'venue', 'theatre', 'centre', 'center', 'leicester', 'manchester', 'bristol', 'glasgow', 'birmingham', 'leeds']);
-const tokens = (s) => new Set(String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w)));
+const tokens = (s) => new Set(String(s || '').toLowerCase().normalize('NFKD').replace(/['’‘`]/g, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w)));
 const overlap = (a, b) => [...a].some((w) => b.has(w));
 
 /**
@@ -173,7 +181,7 @@ export function dashboard({ includePast = false, includeHidden = false } = {}) {
       const d1 = salesSince(e, 864e5), d7 = salesSince(e, 7 * 864e5);
       return {
         eventId: e.id, source: e.source, label: platformLabel(e.source), origin: e.origin, name: e.name, venue: e.venue, startsAt: e.starts_at,
-        sold: e.sold, capacity: e.capacity, gross: e.gross, rebate: e.rebate ?? null, currency: e.currency, status: e.status, url: e.url,
+        city: e.city, sold: e.sold, capacity: e.capacity, gross: e.gross, rebate: e.rebate ?? null, currency: e.currency, status: e.status, url: e.url,
         missing: !!e.missing_since, updatedAt: e.updated_at, d1, d7, linked: get('SELECT group_id FROM links WHERE event_id=?', e.id)?.group_id || null,
       };
     });

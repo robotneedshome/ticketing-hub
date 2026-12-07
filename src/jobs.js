@@ -67,12 +67,13 @@ function pump() {
   start(id, opts);
 }
 
+const HISTORY = '2'; // raise this when an update needs every show read again
 function start(id, opts) {
   const s = byId[id];
   const startedAt = Date.now();
   // The first sync of an account (and one after an update that needs it) reads its whole history: past shows are what
   // the projections learn from. After that, only shows from the last 180 days are re-read.
-  const full = !!conf(`_full_${id}`) || conf(`_history_${id}`) !== '1';
+  const full = !!conf(`_full_${id}`) || conf(`_history_${id}`) !== HISTORY;
   const input = { recon: !!opts.recon, ordersSince: null, eventsSince: full ? null : new Date(Date.now() - 180 * 864e5).toISOString() };
   const last = full ? null : lastOrderTs(id);
   if (last) input.ordersSince = new Date(Date.parse(last) - 2 * 864e5).toISOString();
@@ -103,7 +104,7 @@ function start(id, opts) {
         if (m.result.recon) { log(id, 'info', 'recon finished — pages saved in data/debug'); finish({ state: 'recon', detail: 'recon pages saved' }); return; }
         const n = applySync(id, m.result, input.eventsSince);
         log(id, 'info', `ok — ${n} events`);
-        if (full) { forget(`_full_${id}`); save(`_history_${id}`, '1'); }
+        if (full) { forget(`_full_${id}`); save(`_history_${id}`, HISTORY); }
         finish({ state: 'ok', detail: null, last_ok: new Date().toISOString(), last_error: null, error_count: 0, count: n, alerted_state: null });
       } catch (e) {
         log(id, 'error', `storing results failed: ${e.message}`);

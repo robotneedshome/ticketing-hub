@@ -68,7 +68,16 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 24px 48px; }
 .code-prompt { font-size: 12px; color: var(--info); }
 
 .shows-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
-.shows-head h2 { font-size: 16px; margin: 0; }
+.shows-head { align-items: center; }
+.tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); padding: 2px; gap: 2px; }
+.tabs button { font: inherit; font-size: 13px; padding: 4px 11px; border: 0; border-radius: 6px; background: none; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
+.tabs button span { font-variant-numeric: tabular-nums; opacity: .7; margin-left: 2px; }
+.tabs button:hover { color: var(--text-primary); }
+.tabs button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
+.search { font: inherit; font-size: 13px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); color: var(--text-primary); width: 260px; max-width: 100%; }
+.linkish { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.all-past .live { display: none; }
+@media (max-width: 600px) { .search { width: 100%; font-size: 16px; } }
 .link-bar { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .table-wrap { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
 .shows-table { width: 100%; border-collapse: collapse; min-width: 860px; }
@@ -230,3 +239,7 @@ tr.show > td > .sub { color: var(--text-secondary); font-size: 12px; white-space
 .status:empty { display: none; } .status { display: flex; flex-direction: column; gap: 8px; } .status p { margin: 0; }
 .log { font-size: 12px; max-height: 220px; overflow: auto; background: var(--surface-2); border-radius: 8px; padding: 8px 10px; } .log time { color: var(--text-secondary); }
 select.btn { padding-right: 8px; }
+
+.send-show { margin: 0; font-weight: 500; }
+#btnSync { min-width: 92px; }
+#summary:empty { display: none; }
